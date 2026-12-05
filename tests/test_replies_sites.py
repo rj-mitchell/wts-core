@@ -106,7 +106,7 @@ MPS_MESSAGES = ReplyMessages(
 MPS_STATEMENT = {"name": "Hilary Benn", "role": "MP for Leeds South",
                  "item": "https://wherempsstand.com/people/10669/hilary-benn",
                  "text": "I have always supported the right to trial by jury, as my speech of 2008 makes clear.",
-                 "link": "https://hansard.parliament.uk/commons/2008-06-11", "email": "hilary.benn.mp@parliament.uk"}
+                 "link": "https://hansard.parliament.uk/commons/2008-06-11", "email": "office@member.example"}
 MPS_REFUSALS = (  # tests/test_statements.py, test_statements_are_checked
     ({"text": " ".join(["word"] * 151)}, "up to 150 words"),
     ({"text": "Too short."}, "a sentence or more"),
@@ -265,7 +265,7 @@ COUNCILS_STATEMENT = {"name": "Steve Houghton", "role": "Councillor, Barnsley Me
                       "text": "I voted against this motion because the council had already agreed a review of "
                               "collections, and the minutes of that meeting set it out. Zanzibarquokka.",
                       "link": "https://barnsley.moderngov.co.uk/ieListDocuments.aspx?MId=1",
-                      "email": "cllr@barnsley.gov.uk"}
+                      "email": "cllr@council.example"}
 COUNCILS_REFUSALS = (  # tests/test_statements.py: every case but the box to tick, which is the site's own form's
     ({"text": " ".join(["word"] * 151)}, "up to 150 words; this one is 151"),
     ({"text": "   "}, "Write the statement"),
@@ -355,7 +355,7 @@ LANDLORDS_STATEMENT = {"name": "Jane Example", "role": "Chief executive, Example
                        "item": "landlords/example-housing/",
                        "text": "Our survey was carried out after a big change to our repairs service, and we have "
                                "published newer results.",
-                       "link": "https://example.org/results", "email": "jane@example-housing.org.uk"}
+                       "link": "https://example.org/results", "email": "jane@housing.example"}
 LONG = " ".join(["extraordinarily"] * 140)  # within 150 words, but 2,239 characters
 LANDLORDS_REFUSALS = (  # tests/test_statements.py: test_what_is_needed, and what is too long is never cut to fit
     ({"name": ""}, "the name"), ({"role": " "}, "your role"), ({"text": ""}, "write the statement"),

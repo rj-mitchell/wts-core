@@ -5,6 +5,21 @@ version is 0.x a minor version may change the public interface ([ADR 0007](docs/
 `api:` line under each version is the fingerprint of the public interface in `docs/api-snapshot.txt`;
 `tests/test_public_api.py` fails if the interface changes without a new entry here.
 
+## Not yet released
+
+Nothing in the package changes, so there is nothing for a site to do.
+
+api: c921c08b0fe4
+
+- The tests hold no email address that could be a real person's: addresses at `parliament.uk`, `barnsley.gov.uk`
+  and two made-up domains that are not reserved became addresses under `.example`. `scripts/check_fixtures.py`
+  checks it, in CI's new "secrets" job, which also scans the repository and its history for secrets (gitleaks).
+- `SECURITY.md` says how to report a security problem privately.
+- For the next release: each site on the shared server now carries the same module, `erased.py`, which keeps a
+  record of erasures beside the state database so that a restore from a backup cannot bring back what was erased
+  after the backup was made (Where MPs Stand's `docs/DECISIONS.md`, 66). It is written to be the same on every
+  site and belongs here, behind `ops_commands` and `stats_commands`, when the package is next released.
+
 ## 0.4.0 (21 November 2026)
 
 The display rule for quotations beside their citation, the check strip's counts, and share cards for saved

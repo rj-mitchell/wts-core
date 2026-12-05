@@ -179,10 +179,10 @@ def test_where_mps_stands_commands(mps, tmp_path):
     d.next_day()
     d.send(name="Rachel Maskell", role="MP for York Central", item="/b/abcdefghjk", link=None,
            text="The briefing leaves out my amendment.\n\nIt was tabled on 4 November and is on the order paper.",
-           email="rachel.maskell.mp@parliament.uk")
+           email="office@member.example")
     listed = d.same(["statements", "list"])
     assert listed.stdout.startswith("#2  pending  received 2026-11-10\n  From: Rachel Maskell, MP for York Central  "
-                                    "<rachel.maskell.mp@parliament.uk>\n  About: /b/abcdefghjk  (no member set)\n")
+                                    "<office@member.example>\n  About: /b/abcdefghjk  (no member set)\n")
     assert "\n#1  pending  received 2026-11-09\n" in listed.stdout and "(member 10669)" in listed.stdout
     assert "  The briefing leaves out my amendment.\n  \n  It was tabled on 4 November" in listed.stdout
 
@@ -343,7 +343,7 @@ def test_where_councils_stands_commands(councils, tmp_path):
     d = councils
     plain_commands(d, tmp_path, lists="list-statements", reports="list-reports", about=("--council", "barnsley"),
                    stored=f"  (on {BARNSLEY}'s page)")
-    fourth = d.send(name="Barnsley Council", item="/b/abc123", email="dem@barnsley.gov.uk")
+    fourth = d.send(name="Barnsley Council", item="/b/abc123", email="dem@council.example")
     assert "  (on no council's page: --council)\n" in d.same(["list-statements"]).stdout.split(f"#{fourth} ")[1]
 
 
@@ -359,7 +359,7 @@ def test_where_landlords_stands_commands(landlords, tmp_path):
     d.send()
     d.next_day()
     d.send(name="Sam Officer", role="Head of housing, Example Council", item="areas/leeds/",
-           email="sam@example-council.gov.uk")
+           email="sam@council.example")
     theirs, listed = d.both(["statements"], ["statements", "list"])
     # as the site prints it: its own names for the fields, one JSON object a line, and how many words. The same
     # lines, but newest first where the site listed oldest first
@@ -380,7 +380,7 @@ def test_where_landlords_stands_commands(landlords, tmp_path):
                   ["statements", "publish", "1", "--checked", note])
     assert lines(done) == [{"id": 1, "status": "published", "name": "Jane Example",
                             "page": "landlords/example-housing/", "part": "", "landlord": "example-housing",
-                            "email": "jane@example-housing.org.uk", "pages_changed": 0, "shown": 1}]
+                            "email": "jane@housing.example", "pages_changed": 0, "shown": 1}]
     # an area's page: which landlord? Each asks in its own words; then the site's own check of the landlord's page
     assert d.not_done(["statements", "--publish", "2", "--checked", "phoned the council"],
                       ["statements", "publish", "2", "--checked", "phoned the council"]) == (
@@ -929,7 +929,7 @@ def test_a_group_of_the_sites_own_keeps_its_older_shape_and_gains_the_commands_i
     assert [row["id"] for row in lines(run(app, ["statements", "list"], tmp_path))] == [sid]
     assert run(app, ["statements", "--publish", sid, "--checked", CHECKED], tmp_path).exit_code == 0
     assert old == [f"published {sid}"] and site.replies.statement(sid)["status"] == "published"
-    second = site.send(email="second@example-housing.org.uk")
+    second = site.send(email="second@housing.example")
     done = run(app, ["statements", "publish", second, "--checked", CHECKED], tmp_path)
     assert done.exit_code == 0 and lines(done)[0]["status"] == "published" and old == [f"published {sid}"]
     assert run(app, ["waiting"], tmp_path).exit_code == 0 and run(app, ["reports", "list"], tmp_path).exit_code == 0
