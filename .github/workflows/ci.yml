@@ -62,7 +62,12 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
-          "$RUNNER_TEMP/gitleaks" detect --source . --redact --no-banner
+          # on a finding, say where it is (the rule, the file and line, the commit), and never the secret itself
+          "$RUNNER_TEMP/gitleaks" detect --source . --redact --no-banner \
+            --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" || {
+            python3 -c 'import json, sys; [print("{}: {}:{} (commit {}, {})".format(f["RuleID"], f["File"], f["StartLine"], f["Commit"][:8], f["Date"][:10])) for f in json.load(open(sys.argv[1]))]' "$RUNNER_TEMP/gitleaks.json"
+            exit 1
+          }
       - name: No real email address in the tests
         run: python3 scripts/check_fixtures.py
 
