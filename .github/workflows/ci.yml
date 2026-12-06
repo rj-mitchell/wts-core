@@ -44,6 +44,33 @@ jobs:
       working-directory: examples/minimal-site
       type-check: "uv run mypy"
 
+  # No secret in the repository or its history (gitleaks, a version pinned by its checksum), as a job of its own,
+  # and no email address in the tests that could be a real person's (scripts/check_fixtures.py): the charity's
+  # privacy plan of December 2026, Part C, item 7. Each site has the same job in its own workflow.
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan the repository and its history for secrets (gitleaks 8.21.2)
+        env:
+          GITLEAKS_VERSION: "8.21.2"
+          GITLEAKS_SHA256: "5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba"
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          # on a finding, say where it is (the rule, the file and line, the commit), and never the secret itself
+          "$RUNNER_TEMP/gitleaks" detect --source . --redact --no-banner \
+            --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" || {
+            python3 -c 'import json, sys; [print("{}: {}:{} (commit {}, {})".format(f["RuleID"], f["File"], f["StartLine"], f["Commit"][:8], f["Date"][:10])) for f in json.load(open(sys.argv[1]))]' "$RUNNER_TEMP/gitleaks.json"
+            exit 1
+          }
+      - name: No real email address in the tests
+        run: python3 scripts/check_fixtures.py
+
   # the wheel sites will install, built once and handed to the two jobs below
   wheel:
     runs-on: ubuntu-latest

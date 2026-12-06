@@ -1,0 +1,3 @@
+# Addresses the tests may hold although they are not at a reserved domain, each with the reason
+# (scripts/check_fixtures.py). Keep this list as short as it can be.
+kept.exampleother-0@kept.examplekept  # tests/test_state_deleted.py: two made-up values run together by the test; nobody's address
