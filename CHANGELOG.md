@@ -9,16 +9,51 @@ version is 0.x a minor version may change the public interface ([ADR 0007](docs/
 
 Nothing in the package changes, so there is nothing for a site to do.
 
-api: c921c08b0fe4
+api: cce51d7d6e9e
 
-- The tests hold no email address that could be a real person's: addresses at `parliament.uk`, `barnsley.gov.uk`
-  and two made-up domains that are not reserved became addresses under `.example`. `scripts/check_fixtures.py`
-  checks it, in CI's new "secrets" job, which also scans the repository and its history for secrets (gitleaks).
-- `SECURITY.md` says how to report a security problem privately.
 - For the next release: each site on the shared server now carries the same module, `erased.py`, which keeps a
   record of erasures beside the state database so that a restore from a backup cannot bring back what was erased
   after the backup was made (Where MPs Stand's `docs/DECISIONS.md`, 66). It is written to be the same on every
   site and belongs here, behind `ops_commands` and `stats_commands`, when the package is next released.
+
+## 0.4.1 (7 December 2026)
+
+Version 3 of the checks on briefings: the full stop after a person's initial ends no sentence. Found by the
+overnight audit of 6 December 2026 (the charity's `plans/2026-12-07-overnight-audit-plan.md`, Batch 2, item 1):
+Where Councils Stand's topic pages flagged "Councillor P." as a sentence with no source, because the full stop
+after the initial split "Councillor P. Maginnis" in two. Nothing is renamed or removed.
+
+api: cce51d7d6e9e
+
+### What changed
+
+- `checks.RULES_VERSION` is 3. The verifier reads the full stop after a person's initial as it reads an
+  honorific's: it ends no sentence. A run of initials ("P. J.") is read together, and it is a name's when a title
+  stands before it ("Councillor", "Cllr", "Mr", "Sir", "Baroness" and the like, and the site's honorifics), or when
+  a name follows it (a capitalised word that is neither a title nor a word that opens sentences, such as "The" or
+  "In") and no capitalised word stands straight before it. Otherwise the full stop ends a sentence, as before:
+  "They voted for Plan B. The council said" and "They backed Plan B. Councillor Smith said" still split the claim
+  off and flag it, and in "Plan B. J. Smith said" only the full stop after "B" ends a sentence. Where it is unclear
+  the rule keeps the sentence's end, since reading one as a name could hide a claim before a quotation's lead-in.
+  The text kept is always the original. This is the one place a check flags less, which `CONTRIBUTING.md`'s rule
+  2 now allows for a false flag on a sentence that was never there: the owner decided it on 7 December 2026 (the
+  plan's answer 1: fix the bugs that create false flags).
+- Over every fragment the tests use and a few hundred generated briefings, version 3 changes nothing; over lead-ins
+  with initials it only ever clears a flag (`test_version_3_changes_nothing_but_initials`). A saved briefing
+  stamped with version 2 or older is judged again when shown, which clears a false flag on an initial left before
+  a lead-in ("Councillor P. " then "Maginnis said ").
+- The tests hold no email address that could be a real person's: addresses at `parliament.uk`, `barnsley.gov.uk`
+  and two made-up domains that are not reserved became addresses under `.example`. `scripts/check_fixtures.py`
+  checks it, in CI's new "secrets" job, which also scans the repository and its history for secrets (gitleaks).
+- `SECURITY.md` says how to report a security problem privately.
+
+### What a site must do
+
+1. Raise its pin to the 0.4.1 wheel, and the shared workflows and actions to `@v0.4.1`, then `uv lock`
+   ([`docs/UPGRADING.md`](docs/UPGRADING.md)).
+2. Expect its own tests to say what changed, and update them: reports are stamped `"rules": 3`, and a golden report
+   with a name's initial before a quotation now marks it as part of the lead-in.
+3. Nothing else: saved briefings are judged again when shown, as before.
 
 ## 0.4.0 (21 November 2026)
 

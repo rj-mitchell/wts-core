@@ -29,10 +29,15 @@ Version 2 of the rules is stricter than every site's copy in two places, each of
   make a note only when the line is about the records themselves ("the records retrieved", "the sources
   supplied", "no records", "the evidence base"). "Note: the council broke the law" is a claim.
 
-Both only ever flag more: a line version 1 flagged, version 2 flags too. A line with no words of its own (once its
-label, an opener about the records, bullets and stray full stops are set aside, nothing but a date or a heading is
-left: "- ## Councils controlled by Labour", "Based on the evidence, .", "Notes: (26 February 2025).") is no claim
-under either.
+Version 3 flags less in one place: the full stop after a person's initial ("Councillor P. Maginnis", "Mr J. Smith")
+ends no sentence, as an honorific's does not, so "Councillor P." is no longer split off as a sentence of its own and
+flagged. Where it is unclear whether an initial is a name's or a sentence's end ("Plan B. The council"), it is read as
+a sentence's end, as before (``_mask_initials``).
+
+Version 2's changes only ever flag more: a line version 1 flagged, version 2 flags too. A line with no words of its
+own (once its label, an opener about the records, bullets and stray full stops are set aside, nothing but a date or a
+heading is left: "- ## Councils controlled by Labour", "Based on the evidence, .", "Notes: (26 February 2025).") is
+no claim under any.
 """
 
 from __future__ import annotations
@@ -59,10 +64,47 @@ __all__ = [
 
 # The version of the checking rules: stamped on every report as ``rules``. It goes up by one whenever a rule here
 # changes what is flagged or cleared, so that briefings saved before the change are judged again when shown.
-RULES_VERSION = 2
+RULES_VERSION = 3
 
 # an honorific's full stop ("Mr. Smith") ends no sentence; the part every site shares
 COMMON_HONORIFICS: tuple[str, ...] = ("Mr", "Mrs", "Ms", "Dr", "Prof", "Sr", "Jr", "St")
+
+# A full stop after a person's initial ends no sentence either ("Councillor P. Maginnis", "Mr J. Smith", "P. J.
+# Maginnis"; version 3 of the rules). An initial is a single capital letter and its full stop, standing alone; a run
+# of them is read together. A run ends no sentence when a title stands before it ("Councillor", "Cllr", "Mr", and the
+# site's honorifics), or when a name follows it (a capitalised word that is neither a title nor a word that opens
+# sentences: "The", "In", ...) and no capitalised word stands straight before it. So "Plan B. The council" and "voted
+# for Plan B. Councillor Smith said" still end a sentence after "B.", and only the first initial of "Plan B. J. Smith"
+# does. An initial misread as a sentence's end makes a false flag; one misread as a name could hide a sentence's end
+# before a quotation, so where it is unclear the full stop ends a sentence, as before.
+_TITLES: tuple[str, ...] = ("Councillor", "Cllr", "Mr", "Mrs", "Ms", "Miss", "Mx", "Dr", "Prof", "Professor", "Sir",
+                            "Dame", "Lord", "Lady", "Baron", "Baroness", "Rev", "Revd", "Hon")
+_OPENERS: frozenset[str] = frozenset(
+    ["A", "After", "All", "An", "And", "As", "At", "Before", "Both", "But", "By", "Each", "For", "From", "He", "Her", "His", "However", "I", "If", "In", "It", "Its", "Many", "Most", "No", "Not", "Of", "On", "Or", "Our", "She", "So", "Some", "That", "The", "Their", "There", "These", "They", "This", "Those", "To", "Under", "We", "When", "Where", "While", "With"])
+_INITIALS = re.compile(r"(?<![\w.\u2024'\u2019-])((?:[A-Z]\.[ \t]+)*[A-Z]\.)(?=[ \t]+([A-Z][\w'\u2019-]*)|[ \t]*\Z)")
+_WORD_BEFORE = re.compile(r"([^\W\d_][\w'\u2019-]*)([.\u2024]?)[ \t]+$")
+
+
+def _mask_initials(text: str, titles: frozenset[str]) -> str:
+    """``text`` with the full stop of each initial that ends no sentence written as a one-dot leader, which is not a
+    full stop to the checks: the same length, so positions carry over. ``titles``: the words a name follows."""
+
+    def mask(m: re.Match[str]) -> str:
+        run, after = m.group(1), m.group(2)
+        word = _WORD_BEFORE.search(text[max(0, m.start() - 40):m.start()])
+        before, stop = (word.group(1), word.group(2)) if word else ("", "")
+        if before in titles:
+            return run.replace(".", "\u2024")
+        if after is None or after in _OPENERS or after in titles:
+            return run
+        if before[:1].isupper() and not stop:
+            # "Plan B. J. Smith": the first full stop may end a sentence; the initials after it are a name's
+            first, rest = run.split(".", 1)
+            return first + "." + rest.replace(".", "\u2024")
+        return run.replace(".", "\u2024")
+
+    return _INITIALS.sub(mask, text)
+
 
 # statements about the evidence itself (what was or was not retrieved), not about what anyone said
 _NOTES_BEFORE = (r"\b(records? (retrieved|supplied|shown)|(retrieved|supplied) (records|results|sources)|"
@@ -355,6 +397,7 @@ class Verifier:
         # with no honorifics the pattern must match nothing: an empty alternative would match the full stop after
         # any word, and so hide where sentences end
         self._honorific_dot = re.compile(r"\b(" + "|".join(re.escape(h) for h in named) + r")\." if named else r"(?!)")
+        self._titles = frozenset((*_TITLES, *named))
 
     # A new briefing
 
@@ -506,9 +549,15 @@ class Verifier:
 
     # What is uncited
 
+    def _mask(self, text: str) -> str:
+        """``text`` as the checks read it: with the full stop of an honorific ("Mr. Delattre") and of a person's
+        initials ("Councillor P. Maginnis") written as a one-dot leader, which ends no sentence. The same length, so
+        positions carry over; the text kept is always the original."""
+        return _mask_initials(self._honorific_dot.sub(lambda m: m.group(1) + "\u2024", text), self._titles)
+
     def _is_lead_in_piece(self, text: str) -> bool:
         """A short piece of a lead-in ("Delattre said "): no sentence ends in it."""
-        t = self._honorific_dot.sub(lambda m: m.group(1), text).strip()
+        t = self._mask(text).strip()
         return bool(t) and len(t) <= 80 and "\n" not in t and not re.search(r"[.!?][\"')\]]*$", t) and \
             not _SENTENCE_END.search(t)
 
@@ -526,7 +575,7 @@ class Verifier:
         """
         # an honorific's full stop ("Mr. Delattre") ends no sentence: the checks read a copy with it masked (the
         # same length, so positions carry over), and the text kept is the original
-        masked = self._honorific_dot.sub(lambda m: m.group(1) + "\u2024", text)
+        masked = self._mask(text)
         lines = text.splitlines(keepends=True)
         mlines = masked.splitlines(keepends=True)
         claims: set[int] = set()  # whole sentences split off a lead-in: never a mere transition, however short

@@ -42,6 +42,7 @@ from wts_core.checks import (
     curl_answer,
     curl_events,
 )
+from wts_core.checks import verify as our_verify
 from wts_core.checks.verify import _found, _words
 
 
@@ -542,9 +543,9 @@ OLD_FLAG = {"segments": [{"text": "X said it worked", "status": "cited"},
 
 
 def test_every_report_is_stamped_with_the_version_of_the_rules_that_wrote_it(v):
-    assert v.rules_version == RULES_VERSION == 2  # 2: short claims and loose notes are flagged (0.3.2)
+    assert v.rules_version == RULES_VERSION == 3  # 3: a person's initial ends no sentence (0.4.1)
     answer = v.verify([{"text": "Ministers said "}], []).to_dict()
-    assert answer["rules"] == 2 and list(answer)[-1] == "rules"
+    assert answer["rules"] == 3 and list(answer)[-1] == "rules"
     assert set(answer) - {"rules"} == {"segments", "markdown", "no_records", "citations_total", "citations_invalid",
                                        "grounded_ratio", "unsupported_segments", "loaded_words", "quotes_total",
                                        "quotes_unverified"}  # today's keys, exactly
@@ -691,3 +692,86 @@ def test_version_2_only_ever_flags_more_than_version_1(site, monkeypatch):
         flagged += bool(changed)
     assert all(n[1] <= w[1] for w, n in zip(before_reports, after_reports, strict=True))
     assert flagged > 50  # and it does flag more: the claims among the fragments are short
+
+
+# Version 3 of the rules (0.4.1): a person's initial ends no sentence
+
+NAMED_LEAD_INS = ("Councillor P. Maginnis said ", "Cllr P. J. Maginnis said ", "Mr J. Smith said ",
+                  "P. J. Maginnis said ", "Mr. P. Smith said ", "At the meeting, Councillor P. Maginnis said ",
+                  "The motion was moved by P. Maginnis, who said ",
+                  "Sir J. Smith told the House that ", "Baroness A. B. Jones said ")
+# a single capital letter that does end a sentence: the claim before it is still split off and flagged
+ENDS_AFTER_A_LETTER = (("They voted for Plan B. The council said ", "They voted for Plan B. "),
+                       ("They backed Plan B. Councillor Smith said ", "They backed Plan B. "),
+                       ("They backed Plan B. J. Smith said ", "They backed Plan B. "),
+                       ("The council chose option B. In the debate, Mr Smith said ", "The council chose option B. "),
+                       ("It was rated grade A. However, Councillor P. Maginnis said ", "It was rated grade A. "))
+QUOTED = "we will act"
+
+
+def _lead_in(v: Verifier, *pieces: str) -> list[tuple[str, str]]:
+    blocks = [*({"text": p} for p in pieces),
+              {"text": QUOTED, "citations": [{"cited_text": QUOTED, "search_result_index": 0}]}]
+    return [(s.text, s.status) for s in v.verify(blocks, [src(1, QUOTED)]).segments]
+
+
+def test_a_persons_initial_ends_no_sentence(v):
+    """Where Councils Stand's topic pages flagged "Councillor P." as a sentence with no source: the full stop after
+    the initial was read as a sentence's end, so the name was split from the lead-in to the quotation after it."""
+    for lead_in in NAMED_LEAD_INS:
+        assert _lead_in(v, lead_in) == [(lead_in, "connective"), (QUOTED, "cited")], lead_in
+    # a lead-in in pieces, the initial at the end of one of them
+    assert _lead_in(v, "As Councillor P. ", "Maginnis said ") == [
+        ("As Councillor P. ", "connective"), ("Maginnis said ", "connective"), (QUOTED, "cited")]
+    # and a claim before a named lead-in is still a claim
+    for named in ("Councillor P. Maginnis said ", "J. Smith said "):
+        out = _lead_in(v, "The council broke the law. " + named)
+        assert out == [("The council broke the law. ", "unsupported"), (named, "connective"), (QUOTED, "cited")], out
+
+
+def test_a_single_capital_letter_can_still_end_a_sentence(v):
+    for text, claim in ENDS_AFTER_A_LETTER:
+        out = _lead_in(v, text)
+        assert out[0] == (claim, "unsupported") and out[-1] == (QUOTED, "cited"), out
+    for text in ("They voted for Plan B.", "The council chose option B. It was cheaper."):
+        assert "unsupported" in statuses(v._classify_uncited(text, False)), text
+
+
+def test_initials_are_read_without_changing_the_text(v):
+    for text in (*NAMED_LEAD_INS, *(t for t, _ in ENDS_AFTER_A_LETTER), "the U.K. Government", "E. coli"):
+        masked = v._mask(text)
+        assert len(masked) == len(text)
+        assert masked.replace("\u2024", ".") == text
+    assert v._mask("the U.K. Government and Plan B. The end") == "the U.K. Government and Plan B. The end"
+
+
+def test_a_saved_false_flag_on_an_initial_is_cleared_when_shown(v):
+    saved = {"segments": [{"text": "Councillor P. ", "status": "unsupported"},
+                          {"text": "Maginnis said ", "status": "connective"},
+                          {"text": QUOTED, "status": "cited", "sources": [1]}],
+             "unsupported_segments": 1, "grounded_ratio": 0.4, "rules": 2}
+    out = v.recheck(saved)
+    assert [s["status"] for s in out["segments"]] == ["connective", "connective", "cited"]
+    assert out["unsupported_segments"] == 0
+
+
+def test_version_3_changes_nothing_but_initials(site, monkeypatch):
+    """Over every fragment the tests use and a few hundred generated briefings, reading initials as names changes
+    nothing; over the lead-ins with initials, it only ever clears a flag."""
+    v = site.verifier
+    pieces = [*LEAD_INS, *CLAIMS, *NOTES, *JOINS, *RECORDS, *SHORT_CLAIMS, *UNCLOSED_CLAIMS, *LOOSE_CLAIMS,
+              *STILL_JOINS, *STILL_NOTES]
+    named = [*NAMED_LEAD_INS, *(t for t, _ in ENDS_AFTER_A_LETTER)]
+    generated = briefings(200)
+
+    def classify(texts: list[str]) -> list[str]:
+        return [by_character(v._classify_uncited(text, next_is_cited, flagged))
+                for text, next_is_cited, flagged in product(texts, (False, True), (False, True))]
+
+    now = classify(pieces), [by_character(v.verify(b, s).segments) for b, s in generated], classify(named)
+    with monkeypatch.context() as before:
+        before.setattr(our_verify, "_mask_initials", lambda text, titles: text)
+        was = classify(pieces), [by_character(v.verify(b, s).segments) for b, s in generated], classify(named)
+    assert now[0] == was[0] and now[1] == was[1]
+    changed = {(a, b) for w, n in zip(was[2], now[2], strict=True) for a, b in zip(w, n, strict=True) if a != b}
+    assert changed == {("u", "c")}
