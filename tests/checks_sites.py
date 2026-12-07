@@ -415,6 +415,7 @@ def use_rules_before(monkeypatch: pytest.MonkeyPatch) -> None:
     """The checks as they were in version 1 of the rules, until ``monkeypatch`` undoes it."""
     monkeypatch.setattr(our_verify, "_is_connective", connective_before)
     monkeypatch.setattr(our_verify, "_is_note", note_before)
+    monkeypatch.setattr(our_verify, "_mask_initials", lambda text, titles: text)  # version 3: initials
     monkeypatch.setattr(Verifier, "rules_version", 1)
 
 
