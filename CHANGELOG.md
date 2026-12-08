@@ -18,9 +18,9 @@ api: 84430a2fabc8
 
 ## 0.4.2 (8 December 2026)
 
-Version 4 of the checks on briefings, and a name kept by the British-spelling check: three false flags found by
-the overnight audit of 7–8 December 2026 and checked on the saved briefings that day (the charity's
-`plans/2026-12-08-research-plan.md`, Batch 0, item B6). Nothing is renamed or removed.
+Version 4 of the checks on briefings, and the British-spelling check kept off quotations and names: three false
+flags and two changed words found by the overnight audit of 7–8 December 2026 and checked on the saved briefings
+that day (the charity's `plans/2026-12-08-research-plan.md`, Batch 0, item B6). Nothing is renamed or removed.
 
 api: 84430a2fabc8
 
@@ -42,6 +42,13 @@ api: 84430a2fabc8
   (`test_the_recheck_of_empty_cited_passages_never_adds_a_flag`).
 - `to_british` keeps "Belize" (and "Brize Norton") at the start of a sentence, where a capitalised word was not
   read as a name and became "Belise".
+- The British-spelling pass never changes a quotation. It now reads single curly marks (‘…’) as a quotation, as the
+  quotation check does (an apostrophe, ’ before a letter, closes nothing; straight single marks are still not read
+  as one), and `britishise_segments` keeps, in a cited passage, every word the record's cited text spells as it is,
+  so a quotation whose marks are missing or unmatched keeps the record's spelling. Where Countries Stand's saved
+  briefing `IEnr5xal5wM` printed the Holy See's "modernization" as "modernisation". The test that held single
+  marks to be respelt now says the opposite, and a generated test checks that every span the quotation check reads
+  as a quotation comes through unchanged.
 - Over every fragment the tests use and a few hundred generated briefings with no empty cited block, version 4
   changes nothing; over generated briefings with them, the text, the citations and their counts are the same, and
   only the sentences the citations moved to change (`test_version_4_changes_nothing_but_the_sentence_before_an_empty_cited_block`).

@@ -1,7 +1,11 @@
 """British spelling for model-written text: a deterministic safety net behind the prompt rule.
 
 Only the model's own words are changed. Text inside quotation marks is quoted from the record and is never
-touched, even when a quotation runs across several answer segments. The word list is deliberately
+touched, even when a quotation runs across several answer segments: in double marks, straight or curly, and in
+single curly marks (‘…’), as the quotation check reads them; an apostrophe (’ before a letter) closes nothing. A
+word the record itself uses in a cited passage (its ``cited_text``) is the record's spelling and is kept there too,
+so a quotation whose marks are missing or unmatched is not respelled (0.4.2: Where Countries Stand printed the Holy
+See's "modernization" as "modernisation"). The word list is deliberately
 conservative: only spellings that are unambiguous in British English are converted (``practice``/``practise``,
 ``license``/``licence``, ``meter``/``metre``, ``draft``, ``judgment`` and similar are left alone). Capitalised
 words in mid-sentence are treated as proper names (World Health Organization, Australian Labor Party) and kept.
@@ -84,13 +88,14 @@ def _british(word: str) -> str | None:
     return new[0].upper() + new[1:] if word[0].isupper() else new
 
 
-def _convert_run(text: str, prefix: str) -> str:
-    """Convert words in a stretch of the model's own words. ``prefix`` is the text just before it."""
+def _convert_run(text: str, prefix: str, keep: frozenset[str] = frozenset()) -> str:
+    """Convert words in a stretch of the model's own words. ``prefix`` is the text just before it; ``keep``, the
+    words (lower case) that the record cited for this passage spells as they are."""
     out, last = [], 0
     for m in _WORD.finditer(text):
         word = m.group(0)
         new = _british(word)
-        if new is None:
+        if new is None or word.lower() in keep:
             continue
         before = prefix + text[:m.start()]
         if word[0].isupper() and not word.isupper() and not _at_sentence_start(before[-80:]):
@@ -105,36 +110,38 @@ def _convert_run(text: str, prefix: str) -> str:
 
 
 class _QuoteState:
-    """Tracks whether the next character is inside a quotation, across consecutive pieces of text."""
+    """Tracks whether the next character is inside a quotation, across consecutive pieces of text: ``inside`` names
+    the mark that will close it ('"', "”" or "’"), or is empty."""
 
     def __init__(self) -> None:
-        self.inside = False
+        self.inside = ""
         self.seen = ""
 
-    def convert(self, text: str) -> str:
+    def convert(self, text: str, keep: frozenset[str] = frozenset()) -> str:
         out: list[str] = []
         run: list[str] = []
 
         def flush() -> None:
             if run:
                 chunk = "".join(run)
-                out.append(_convert_run(chunk, self.seen))
+                out.append(_convert_run(chunk, self.seen, keep))
                 self.seen = (self.seen + chunk)[-80:]
                 run.clear()
 
-        for ch in text:
-            opening = ch == "“" or (ch == '"' and not self.inside)
-            closing = ch == "”" or (ch == '"' and self.inside)
+        for i, ch in enumerate(text):
+            before = text[i - 1] if i else self.seen[-1:]
+            after = text[i + 1:i + 2]
             if self.inside:
                 out.append(ch)
                 self.seen = (self.seen + ch)[-80:]
-                if closing:
-                    self.inside = False
-            elif opening:
+                if (self.inside in '"”' and ch in '"”') or (self.inside == "’" and ch == "’"
+                                                            and not after[:1].isalpha()):
+                    self.inside = ""
+            elif ch in '"“' or (ch == "‘" and not before[:1].isalnum()):
                 flush()
                 out.append(ch)
                 self.seen = (self.seen + ch)[-80:]
-                self.inside = True
+                self.inside = "’" if ch == "‘" else "”"
             else:
                 run.append(ch)
         flush()
@@ -171,8 +178,14 @@ def to_british(text: str) -> str:
     return _QuoteState().convert(text) if text else text
 
 
+def _record_words(segment: Segment) -> frozenset[str]:
+    """The words, in lower case, of the record's passages cited for a segment."""
+    return frozenset(w.lower() for c in segment.cited for w in _WORD.findall(str(c.get("cited_text") or "")))
+
+
 def britishise_segments(segments: Sequence[Segment]) -> None:
-    """Convert verified answer segments in place, carrying quotation state from one segment to the next."""
+    """Convert verified answer segments in place, carrying quotation state from one segment to the next. A word the
+    record cited for a segment spells as it is, is kept in that segment."""
     state = _QuoteState()
     for s in segments:
-        s.text = state.convert(s.text)
+        s.text = state.convert(s.text, _record_words(s))
