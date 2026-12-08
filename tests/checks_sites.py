@@ -416,6 +416,7 @@ def use_rules_before(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(our_verify, "_is_connective", connective_before)
     monkeypatch.setattr(our_verify, "_is_note", note_before)
     monkeypatch.setattr(our_verify, "_mask_initials", lambda text, titles: text)  # version 3: initials
+    monkeypatch.setattr(our_verify, "_hang_citations", lambda blocks, mask: list(blocks))  # version 4
     monkeypatch.setattr(Verifier, "rules_version", 1)
 
 

@@ -285,7 +285,7 @@ CheckCounts: from wts_core.checks.display
 EVIDENCE_NOTES_STRICT = Pattern
 EVIDENCE_NOTES_WIDE = Pattern
 LoadedWords: from wts_core.checks.neutral
-RULES_VERSION = 3
+RULES_VERSION = 4
 Segment: from wts_core.checks.verify
 SourceText: from wts_core.checks.verify
 Status: from wts_core.checks.verify
@@ -347,7 +347,7 @@ def curl_quotes(text: 'str') -> 'str'
 COMMON_HONORIFICS = tuple of 8
 EVIDENCE_NOTES_STRICT = Pattern
 EVIDENCE_NOTES_WIDE = Pattern
-RULES_VERSION = 3
+RULES_VERSION = 4
 class Segment
     text: str
     sources: list[int] = ...

@@ -34,6 +34,15 @@ ends no sentence, as an honorific's does not, so "Councillor P." is no longer sp
 flagged. Where it is unclear whether an initial is a name's or a sentence's end ("Plan B. The council"), it is read as
 a sentence's end, as before (``_mask_initials``).
 
+Version 4 flags less in two places, each a false flag the overnight audit of December 2026 found in saved briefings:
+
+* citations on a block with no words of its own (the model sometimes ends a sentence, then sends its citations in an
+  empty block after it) count for the sentence just before them, which is no longer flagged as having no source
+  (``_hang_citations``; Where Countries Stand showed "16 without a source" on two briefings for it). Only that last
+  sentence: any sentence before it in the same block is judged as before;
+* a "no records" answer has no quotation checked: it quotes nothing from the record, and the words it echoes from
+  the question (a made-up title) were marked as not found word for word.
+
 Version 2's changes only ever flag more: a line version 1 flagged, version 2 flags too. A line with no words of its
 own (once its label, an opener about the records, bullets and stray full stops are set aside, nothing but a date or a
 heading is left: "- ## Councils controlled by Labour", "Based on the evidence, .", "Notes: (26 February 2025).") is
@@ -43,7 +52,7 @@ no claim under any.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, cast, final
 
@@ -64,7 +73,7 @@ __all__ = [
 
 # The version of the checking rules: stamped on every report as ``rules``. It goes up by one whenever a rule here
 # changes what is flagged or cleared, so that briefings saved before the change are judged again when shown.
-RULES_VERSION = 3
+RULES_VERSION = 4
 
 # an honorific's full stop ("Mr. Smith") ends no sentence; the part every site shares
 COMMON_HONORIFICS: tuple[str, ...] = ("Mr", "Mrs", "Ms", "Dr", "Prof", "Sr", "Jr", "St")
@@ -367,6 +376,145 @@ def _found(quote: str, haystack: str) -> bool:
     return all(_words(p).rstrip() in haystack for p in parts) if parts else True
 
 
+# Citations on a block with no words of their own (version 4 of the rules)
+
+_HAS_WORDS = re.compile(r"[^\W_]")
+_LIST_MARK = re.compile(r"[ \t]*(?:[-*\u2022]|\d{1,3}[.)])?[ \t]*")
+
+
+def _no_words(text: str) -> bool:
+    return not _HAS_WORDS.search(text)
+
+
+def _last_sentence(masked: str) -> int | None:
+    """Where the last sentence of an uncited passage begins (after any bullet or list number), read on ``masked``
+    (the text with honorifics' and initials' full stops masked); None when its last line is no sentence (a heading,
+    a bold label, nothing but marks)."""
+    core = masked.rstrip()
+    line_start = core.rfind("\n") + 1
+    line = core[line_start:]
+    if _no_words(line) or line.lstrip().startswith("#") or _LABEL.match(line):
+        return None
+    ends = list(_SENTENCE_END.finditer(line))
+    start = line_start + (ends[-1].end() - 1 if ends else 0)
+    mark = _LIST_MARK.match(masked, start)
+    return mark.end() if mark else start
+
+
+def _split_marks(marks: Sequence[Mapping[str, Any]], cut: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Marks with ``start`` and ``end`` offsets, shared between the text before ``cut`` and the text from it: each
+    goes with the piece it starts in, at that piece's offsets."""
+    before: list[dict[str, Any]] = []
+    after: list[dict[str, Any]] = []
+    for m in marks:
+        a, b = m.get("start"), m.get("end")
+        if not isinstance(a, int) or not isinstance(b, int):
+            before.append(dict(m))
+        elif a < cut:
+            before.append({**m, "end": min(b, cut)})
+        else:
+            after.append({**m, "start": a - cut, "end": b - cut})
+    return before, after
+
+
+# the mark on the part of a passage before its last sentence, once that sentence has taken the citations after it:
+# it ends where a sentence does, so it leads in to nothing
+_ENDED = "_ends_a_sentence"
+
+
+def _with_close(said: str, after: str) -> tuple[str, str]:
+    """A sentence that takes the citations after it, and what follows it up to the next passage: anything but
+    spacing on the same line ("." sent with the citations) is part of the sentence, so the citations' marker goes
+    where the model put it; the spacing and any later line follow it on their own."""
+    close = after.rstrip()
+    if not close or "\n" in close:
+        return said, after
+    return said + close, after[len(close):]
+
+
+def _hang_citations(blocks: Sequence[Mapping[str, Any]], mask: Callable[[str], str]) -> list[Mapping[str, Any]]:
+    """The model's blocks with the citations of each block that has no words of its own ("", " ", ".") moved onto
+    the last sentence of the uncited passage just before it: that sentence becomes a cited block of its own, and
+    what came before it in the passage stays uncited, judged as before. Several such blocks in a row give their
+    citations together. Nothing changes after a cited block, or when the passage's last line is no sentence."""
+    out: list[Mapping[str, Any]] = []
+    i = 0
+    while i < len(blocks):
+        b = blocks[i]
+        text = b.get("text") or ""
+        k = i + 1
+        while k < len(blocks) and blocks[k].get("citations") and _no_words(blocks[k].get("text") or ""):
+            k += 1
+        start = None if b.get("citations") or k == i + 1 else _last_sentence(mask(text))
+        if start is None:
+            out.append(b)
+            i += 1
+            continue
+        core = len(text.rstrip())
+        said, tail = _with_close(text[start:core], text[core:] + "".join(blocks[j].get("text") or ""
+                                                                         for j in range(i + 1, k)))
+        if text[:start]:
+            out.append({"text": text[:start], _ENDED: True})
+        out.append({"text": said, "citations": [c for j in range(i + 1, k) for c in blocks[j]["citations"]]})
+        if tail:
+            out.append({"text": tail})
+        i = k
+    return out
+
+
+def _hang_saved(segments: Sequence[Mapping[str, Any]], mask: Callable[[str], str]) -> list[dict[str, Any]] | None:
+    """``_hang_citations`` for a saved briefing, whose segments are all that is kept: a cited passage with no words
+    of its own, straight after a passage marked as having no source, gives its sources to that passage's last
+    sentence. The rest of the flagged passage stays flagged (only once there are words in it). The text and its
+    marks are kept, at the pieces' own offsets. None when nothing changes."""
+    out: list[dict[str, Any]] = []
+    changed = False
+    i = 0
+    while i < len(segments):
+        seg = segments[i]
+        text = str(seg.get("text") or "")
+        k = i + 1
+        while k < len(segments) and segments[k].get("status") == "cited" and segments[k].get("sources") and \
+                _no_words(str(segments[k].get("text") or "")):
+            k += 1
+        start = None if seg.get("status") != "unsupported" or k == i + 1 else _last_sentence(mask(text))
+        if start is None:
+            out.append(dict(seg))
+            i += 1
+            continue
+        changed = True
+        core = len(text.rstrip())
+        run = segments[i + 1:k]
+        said, rest = _with_close(text[start:core], text[core:] + "".join(str(r.get("text") or "") for r in run))
+        end = core
+        loaded_head, loaded_rest = _split_marks(seg.get("loaded") or [], start)
+        quotes_head, quotes_rest = _split_marks(seg.get("misquotes") or [], start)
+        if text[:start]:
+            out.append({**seg, "text": text[:start], "loaded": loaded_head, "misquotes": quotes_head,
+                        "status": "unsupported" if not _no_words(text[:start]) else "connective"})
+        sources: list[int] = []
+        for r in run:
+            sources.extend(n for n in r.get("sources") or [] if n not in sources)
+        loaded_said, loaded_tail = _split_marks(loaded_rest, end - start)
+        quotes_said, quotes_tail = _split_marks(quotes_rest, end - start)
+        out.append({**seg, "text": said, "sources": sources,
+                    "cited": [c for r in run for c in r.get("cited") or []], "status": "cited",
+                    "loaded": loaded_said, "misquotes": quotes_said})
+        if rest:
+            out.append({"text": rest, "sources": [], "cited": [], "status": "connective", "loaded": loaded_tail,
+                        "misquotes": quotes_tail})
+        i = k
+    return out if changed else None
+
+
+def _recount(segs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The counts of a saved briefing whose passages were judged again."""
+    cited = sum(len(x["text"]) for x in segs if x.get("status") == "cited")
+    unsupported = sum(len(x["text"]) for x in segs if x.get("status") in ("unsupported", "invalid"))
+    return {"unsupported_segments": sum(1 for x in segs if x.get("status") == "unsupported"),
+            "grounded_ratio": round(1.0 if not cited + unsupported else cited / (cited + unsupported), 3)}
+
+
 # a briefing shown with curly quotes is judged again on the text as the checks first read it
 _STRAIGHT = str.maketrans("“”‘’", "\"\"''")
 
@@ -406,9 +554,14 @@ class Verifier:
         by_index = {s.n - 1: s for s in sources}
         segments: list[Segment] = []
         total = invalid = 0
+        blocks = _hang_citations(blocks, self._mask)  # version 4: citations sent on an empty block after a sentence
         for i, b in enumerate(blocks):
             text = b.get("text") or ""
             cites = b.get("citations") or []
+            if not cites and b.get(_ENDED):
+                # what came before a sentence that took the citations after it: it ends where a sentence does
+                segments.extend(self._classify_uncited(text, False))
+                continue
             if not cites:
                 # a lead-in can come in pieces ("..., as when France's Mr. " + "Delattre said " + the quotation):
                 # short uncited pieces in between do not stop it leading in to the citation after them
@@ -451,6 +604,11 @@ class Verifier:
 
     def check_quotes(self, report: Verification, sources: Sequence[TitledSource]) -> int:
         """Mark quotations that cannot be found in the sources cited for them; returns how many were not found."""
+        if report.no_records:
+            # version 4: a "no records" answer quotes nothing from the record; what it echoes from the question (a
+            # made-up title) is no misquotation
+            report.quotes_total = report.quotes_unverified = 0
+            return 0
         # the speech and its title line (debate headings are quoted too)
         texts = {s.n: _words("\n\n".join([s.title, str(s.meta.get("heading") or ""), *s.blocks])) for s in sources}
         everything = " ".join(texts.values())
@@ -499,12 +657,17 @@ class Verifier:
         straight quotes, as the checks first read it: a briefing saved since quotes were curled would otherwise not
         show a sentence ending in a closing quote (He said “no.” Smith said …) and could lose a point to check.
         Only the statuses come back; the saved text is kept.
+
+        Version 4 also splits one kind of passage: sources sent on an empty passage after a flagged one go to the
+        flagged passage's last sentence, which becomes a cited passage of its own (``_recheck_version_4``). The text
+        read in order is the same, and so are its marks.
         """
         if not answer:
             return answer
         stamp = answer.get("rules")
         if isinstance(stamp, int) and not isinstance(stamp, bool) and stamp >= self.rules_version:
             return answer
+        answer = self._recheck_version_4(answer, curled)
         if not curled:
             return self._recheck_flags(answer)
         segs = answer.get("segments")
@@ -517,6 +680,27 @@ class Verifier:
             return answer
         return cast(Answer, {**out, "segments": [{**o, "text": s["text"]} if "text" in s else o
                                                  for o, s in zip(out["segments"], segs, strict=True)]})
+
+    def _recheck_version_4(self, answer: Answer, curled: bool) -> Answer:
+        """What version 4 clears in a saved briefing, the one change that splits a passage: the sources of a cited
+        passage with no words, after a flagged one, go to the flagged passage's last sentence (``_hang_saved``); and
+        a "no records" answer has no quotation marked as not found. Nothing is newly flagged."""
+        found = answer.get("segments")
+        if not found:
+            return answer
+        segs: list[dict[str, Any]] = found
+        out = answer
+        if answer.get("no_records") and (answer.get("quotes_total") or any(s.get("misquotes") for s in segs)):
+            segs = [{**s, "misquotes": []} if s.get("misquotes") else s for s in segs]
+            out = cast(Answer, {**answer, "segments": segs, "quotes_total": 0, "quotes_unverified": 0})
+
+        def mask(text: str) -> str:
+            return self._mask(text.translate(_STRAIGHT) if curled else text)
+
+        hung = _hang_saved(segs, mask)
+        if hung is None:
+            return out
+        return cast(Answer, {**out, "segments": hung, **_recount(hung)})
 
     def _recheck_flags(self, answer: Answer) -> Answer:
         """The sites' ``recheck_flags``, whatever rules the answer was written under."""
@@ -540,12 +724,7 @@ class Verifier:
         if not fixed:
             return answer
         segs = [{**x, "status": "connective"} if i in fixed else x for i, x in enumerate(segs)]
-        cited = sum(len(x["text"]) for x in segs if x.get("status") == "cited")
-        unsupported = sum(len(x["text"]) for x in segs if x.get("status") in ("unsupported", "invalid"))
-        return cast(Answer, {
-            **answer, "segments": segs,
-            "unsupported_segments": sum(1 for x in segs if x.get("status") == "unsupported"),
-            "grounded_ratio": round(1.0 if not cited + unsupported else cited / (cited + unsupported), 3)})
+        return cast(Answer, {**answer, "segments": segs, **_recount(segs)})
 
     # What is uncited
 

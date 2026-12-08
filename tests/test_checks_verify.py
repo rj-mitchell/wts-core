@@ -543,9 +543,11 @@ OLD_FLAG = {"segments": [{"text": "X said it worked", "status": "cited"},
 
 
 def test_every_report_is_stamped_with_the_version_of_the_rules_that_wrote_it(v):
-    assert v.rules_version == RULES_VERSION == 3  # 3: a person's initial ends no sentence (0.4.1)
+    # 3: a person's initial ends no sentence (0.4.1); 4: citations on an empty block, and no quotation checked in a
+    # "no records" answer (0.4.2)
+    assert v.rules_version == RULES_VERSION == 4
     answer = v.verify([{"text": "Ministers said "}], []).to_dict()
-    assert answer["rules"] == 3 and list(answer)[-1] == "rules"
+    assert answer["rules"] == 4 and list(answer)[-1] == "rules"
     assert set(answer) - {"rules"} == {"segments", "markdown", "no_records", "citations_total", "citations_invalid",
                                        "grounded_ratio", "unsupported_segments", "loaded_words", "quotes_total",
                                        "quotes_unverified"}  # today's keys, exactly
@@ -775,3 +777,175 @@ def test_version_3_changes_nothing_but_initials(site, monkeypatch):
     assert now[0] == was[0] and now[1] == was[1]
     changed = {(a, b) for w, n in zip(was[2], now[2], strict=True) for a, b in zip(w, n, strict=True) if a != b}
     assert changed == {("u", "c")}
+
+
+# Version 4 of the rules (0.4.2): citations on an empty block count for the sentence before them, and a "no records"
+# answer has no quotation checked
+
+VOTE = "The United Kingdom voted in favour of the resolution."
+ABSTAINED = "France abstained in the vote."
+VOTES = [src(1, VOTE), src(2, ABSTAINED)]
+
+
+def hung(text: str = "", n: int = 1, words: str | None = None) -> dict:
+    """A block with no words of its own, carrying the citations the model meant for the sentence before it."""
+    return {"text": text, "citations": [{"cited_text": words or (VOTE if n == 1 else ABSTAINED),
+                                         "search_result_index": n - 1}]}
+
+
+def shown(report_or_answer) -> list[tuple[str, str, list[int]]]:
+    segs = report_or_answer["segments"] if isinstance(report_or_answer, dict) else \
+        [s.to_dict() for s in report_or_answer.segments]
+    return [(s["text"], s["status"], s["sources"]) for s in segs]
+
+
+def test_citations_on_an_empty_block_count_for_the_sentence_before_them(v):
+    """Where Countries Stand showed "16 without a source" on two briefings whose citations were each sent on an
+    empty block after the sentence they were for."""
+    for empty in ("", " ", "."):
+        report = v.verify([{"text": "The UK voted in favour"}, hung(empty)], VOTES)
+        assert shown(report)[0] == ("The UK voted in favour" + empty.strip(), "cited", [1]), empty
+        assert report.to_dict()["unsupported_segments"] == 0 and report.citations_total == 1
+    # only the last sentence of the passage: a sentence before it is judged as it was
+    report = v.verify([{"text": "- The vote was close. The UK voted in favour.\n"}, hung(),
+                       {"text": "- France abstained."}, hung(" ", 2), hung("", 2)], VOTES)
+    assert shown(report) == [("- The vote was close. ", "unsupported", []), ("The UK voted in favour.", "cited", [1]),
+                             ("\n", "connective", []), ("- ", "connective", []),
+                             ("France abstained.", "cited", [2]), (" ", "connective", [])]
+    assert report.citations_total == 3 and report.markdown() == (
+        "- The vote was close. The UK voted in favour. [Source 1]\n- France abstained. [Source 2] ")
+    # an initial's full stop ends no sentence here either, and a heading or a label takes no citation
+    assert shown(v.verify([{"text": "Councillor P. Maginnis voted in favour."}, hung()], VOTES))[0][1] == "cited"
+    for label in ("## Votes\n", "**Votes**", "- "):
+        assert shown(v.verify([{"text": label}, hung()], VOTES))[0] == (label, "connective", []), label
+
+
+def test_citations_on_an_empty_block_after_a_cited_one_change_nothing(v):
+    blocks = [{"text": "The UK voted in favour.", "citations": hung()["citations"]}, hung("", 2),
+              {"text": " It was adopted."}]
+    assert shown(v.verify(blocks, VOTES)) == [("The UK voted in favour.", "cited", [1]), ("", "cited", [2]),
+                                               (" It was adopted.", "unsupported", [])]
+
+
+def test_a_sentence_before_a_moved_citation_is_no_lead_in(v):
+    """What comes before the sentence that took the citations ends where a sentence does: it never leads in to
+    them, so a short question or exclamation before it is still a point to check."""
+    report = v.verify([{"text": "Did the UK back it? The UK voted in favour."}, hung()], VOTES)
+    assert shown(report)[0] == ("Did the UK back it? ", "unsupported", [])
+    # and a lead-in to a quotation in pieces still leads in to the quotation that took the citations
+    report = v.verify([{"text": "The record says "}, {"text": '"The United Kingdom voted in favour."'}, hung()],
+                      VOTES)
+    assert [status for _, status, _ in shown(report)] == ["connective", "cited"]
+
+
+def _without_hanging(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Version 3's verifier: citations on an empty block stayed there."""
+    monkeypatch.setattr(our_verify, "_hang_citations", lambda blocks, mask: list(blocks))
+    monkeypatch.setattr(Verifier, "rules_version", 3)
+
+
+def with_empty_blocks(count: int, seed: int = 20261208) -> list[tuple[list[dict], list[Source]]]:
+    """Generated briefings with the citations of some cited blocks sent on an empty block after them, as the model
+    sometimes does."""
+    import random
+    rng = random.Random(seed)
+    out = []
+    for blocks, sources in briefings(count, seed):
+        moved: list[dict] = []
+        for b in blocks:
+            if b.get("citations") and rng.random() < 0.5:
+                moved.append({"text": b["text"]})
+                moved.extend({"text": rng.choice(("", " ", ".", "\n")), "citations": [c]}
+                             for c in (b["citations"] if rng.random() < 0.7 else b["citations"][:1]))
+            else:
+                moved.append(b)
+        out.append((moved, sources))
+    return out
+
+
+def test_version_4_changes_nothing_but_the_sentence_before_an_empty_cited_block(site, monkeypatch):
+    """Over a few hundred generated briefings: with no empty cited block nothing changes; with them the text read
+    in order is the same and the citations are the same, and the passages that change are those the citations
+    moved to."""
+    v = site.verifier
+    plain = briefings(200)
+    moved = with_empty_blocks(300)
+    now = [v.verify(b, s) for b, s in (*plain, *moved)]
+    with monkeypatch.context() as before:
+        _without_hanging(before)
+        was = [v.verify(b, s) for b, s in (*plain, *moved)]
+    assert [shown(r) for r in now[:200]] == [shown(r) for r in was[:200]]
+    gained = 0
+    for w, n in zip(was[200:], now[200:], strict=True):
+        assert {x for seg in n.segments for x in seg.sources} == {x for seg in w.segments for x in seg.sources}
+        assert (n.citations_total, n.citations_invalid) == (w.citations_total, w.citations_invalid)
+        assert "".join(s.text for s in n.segments) == "".join(s.text for s in w.segments)
+        assert n.cited_chars >= w.cited_chars
+        gained += n.cited_chars > w.cited_chars
+    assert gained > 100
+
+
+def test_a_saved_briefing_with_citations_on_an_empty_passage_is_cleared_when_shown(v):
+    saved = {"segments": [{"text": "**In brief**\n", "status": "connective", "sources": []},
+                          {"text": "- The vote was close. The UK voted in favour. ", "status": "unsupported",
+                           "sources": [], "cited": [], "misquotes": [],
+                           "loaded": [{"start": 6, "end": 10, "word": "vote"}, {"start": 26, "end": 28,
+                                                                                 "word": "UK"}]},
+                          {"text": "", "status": "cited", "sources": [1], "cited": [{"source": 1,
+                                                                                    "cited_text": VOTE}],
+                           "misquotes": [], "loaded": []},
+                          {"text": "\n- Nobody voted against.\n", "status": "unsupported", "sources": []}],
+             "unsupported_segments": 2, "grounded_ratio": 0.0, "citations_total": 1, "rules": 3}
+    for curled in (False, True):
+        out = v.recheck(saved, curled=curled)
+        assert shown(out) == [("**In brief**\n", "connective", []), ("- The vote was close. ", "unsupported", []),
+                              ("The UK voted in favour.", "cited", [1]), (" ", "connective", []),
+                              ("\n- Nobody voted against.\n", "unsupported", [])]
+        assert out["segments"][1]["loaded"] == [{"start": 6, "end": 10, "word": "vote"}]
+        assert out["segments"][2]["loaded"] == [{"start": 4, "end": 6, "word": "UK"}]
+        assert out["segments"][2]["cited"] == [{"source": 1, "cited_text": VOTE}]
+        assert out["unsupported_segments"] == 2 and out["grounded_ratio"] > 0.3
+        assert "".join(s["text"] for s in out["segments"]) == "".join(s["text"] for s in saved["segments"])
+    assert saved["segments"][1]["status"] == "unsupported"  # the saved answer itself is not changed
+    # stamped with version 4, it is left alone
+    assert v.recheck({**saved, "rules": 4}) == {**saved, "rules": 4}
+
+
+def test_the_recheck_of_empty_cited_passages_never_adds_a_flag(site, monkeypatch):
+    """Saved under version 3 and shown under version 4: every character flagged now was flagged then, and the
+    rechecked answer agrees with what version 4 writes about the sentences the citations moved to."""
+    v = site.verifier
+    moved = with_empty_blocks(300, seed=8)
+    with monkeypatch.context() as before:
+        _without_hanging(before)
+        saved = [v.verify(b, s).to_dict() for b, s in moved]
+    cleared = 0
+    for answer in saved:
+        out = v.recheck(answer, curled=site.curled)
+        assert "".join(s["text"] for s in out["segments"]) == "".join(s["text"] for s in answer["segments"])
+        flags_were = "".join(("u" if s["status"] in ("unsupported", "invalid") else "-") * len(s["text"])
+                             for s in answer["segments"])
+        flags_now = "".join(("u" if s["status"] in ("unsupported", "invalid") else "-") * len(s["text"])
+                            for s in out["segments"])
+        assert all(not (now == "u" and was != "u") for was, now in zip(flags_were, flags_now, strict=True))
+        assert out["unsupported_segments"] <= answer["unsupported_segments"] + sum(
+            s["status"] == "unsupported" for s in answer["segments"])  # a flagged passage may be split in two
+        cleared += flags_now != flags_were
+    assert cleared > 15  # most generated cited blocks are fragments, which were no point to check
+
+
+def test_a_no_records_answer_has_no_quotation_checked(site, v):
+    """A "no records" answer quotes nothing from the record: the made-up title it echoes from the question was
+    marked as not found word for word."""
+    blocks = [{"text": f'{site.no_records} Nothing in the records is about "the Clean Seas Act of 2021".'}]
+    answer = site.check(blocks, VOTES)
+    assert answer["no_records"] and answer["quotes_total"] == answer["quotes_unverified"] == 0
+    assert not any(s["misquotes"] for s in answer["segments"])
+    # one saved before is shown without the mark
+    saved = {**answer, "rules": 3, "quotes_total": 1, "quotes_unverified": 1,
+             "segments": [{**answer["segments"][0], "misquotes": [{"start": 40, "end": 60, "text": "x"}]}]}
+    out = v.recheck(saved, curled=site.curled)
+    assert out["quotes_total"] == out["quotes_unverified"] == 0 and out["segments"][0]["misquotes"] == []
+    # and an answer with records still has its quotations checked
+    answer = site.check([{"text": 'Ministers said "the Clean Seas Act of 2021 is law".'}], VOTES)
+    assert answer["quotes_total"] == answer["quotes_unverified"] == 1
