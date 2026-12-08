@@ -34,12 +34,16 @@ ends no sentence, as an honorific's does not, so "Councillor P." is no longer sp
 flagged. Where it is unclear whether an initial is a name's or a sentence's end ("Plan B. The council"), it is read as
 a sentence's end, as before (``_mask_initials``).
 
-Version 4 flags less in two places, each a false flag the overnight audit of December 2026 found in saved briefings:
+Version 4 flags less in three places, each a false flag the overnight audit of December 2026 found in saved briefings:
 
 * citations on a block with no words of its own (the model sometimes ends a sentence, then sends its citations in an
   empty block after it) count for the sentence just before them, which is no longer flagged as having no source
   (``_hang_citations``; Where Countries Stand showed "16 without a source" on two briefings for it). Only that last
   sentence: any sentence before it in the same block is judged as before;
+* the venue and date of the words just cited, straight after their citation and closing their sentence ("… [Source
+  1] in the House of Commons on 14 October 2025."), are no point to check (``_VENUE_DATE``; Where MPs Stand's
+  MPS-10). Only the first line of a passage straight after a cited one, and only a name and a date with nothing
+  after it: a claim after the date, or the same words anywhere else, is judged as before;
 * a "no records" answer has no quotation checked: it quotes nothing from the record, and the words it echoes from
   the question (a made-up title) were marked as not found word for word.
 
@@ -259,6 +263,20 @@ class Verification:
 # "on 12 November 2025.", "(written answer, 12 October 2026)."
 _DATE_ONLY = re.compile(r"^\W*(?:on\s+)?\(?\s*(?:(?:written|oral)\s+(?:answer|question|statement)s?,?\s*)?"
                         r"(?:\d{1,2}\s+)?(?:[A-Z][a-z]+\s+)?\d{4}\s*\)?\W*$")
+
+# version 4: the venue and date of the contribution just cited, straight after its citation and closing its sentence:
+# "[Source 1] in the House of Commons on 14 October 2025.", "at Prime Minister's Questions on 3 March 2024.",
+# "(Westminster Hall, 3 March 2024)." A venue is a name (capitalised words, joined by "of", "the", "and" or "for",
+# and one of a few words for a sitting after it, such as "debate"), never a description, and the date is required.
+# A month is no venue (a bare date is ``_DATE_ONLY``'s). It says no more than where and when the cited words were
+# said; anything after the date makes the line a claim.
+_MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
+_VENUE = (rf"(?:the\s+|a\s+)?(?!(?:{_MONTHS})\b)[A-Z][\w\u2019'-]*"
+          r"(?:\s+(?:of|the|and|for|[A-Z][\w\u2019'-]*)){0,7}"
+          r"(?:\s+(?:debate|committee|sitting|meeting|session|hearing))?")
+_WHEN = r"(?:\d{1,2}(?:st|nd|rd|th)?\s+)?(?:[A-Z][a-z]+\s+)?\d{4}"
+_VENUE_DATE = re.compile(rf"^\s*,?\s*(?:(?:in|at|during)\s+{_VENUE}|\(\s*{_VENUE})\s*,?\s+(?:(?:on|in)\s+)?{_WHEN}"
+                         r"\s*\)?\s*[.;]?\s*$")
 
 
 def _is_connective(text: str, short: bool = True, *, no_records: str = "") -> bool:
@@ -563,6 +581,7 @@ class Verifier:
                 segments.extend(self._classify_uncited(text, False))
                 continue
             if not cites:
+                after_cited = bool(segments) and segments[-1].status == "cited"
                 # a lead-in can come in pieces ("..., as when France's Mr. " + "Delattre said " + the quotation):
                 # short uncited pieces in between do not stop it leading in to the citation after them
                 j = i + 1
@@ -570,7 +589,7 @@ class Verifier:
                         self._is_lead_in_piece(blocks[j].get("text") or ""):
                     j += 1
                 next_is_cited = j < len(blocks) and bool(blocks[j].get("citations"))
-                segments.extend(self._classify_uncited(text, next_is_cited))
+                segments.extend(self._classify_uncited(text, next_is_cited, after_cited=after_cited))
                 continue
             nums: list[int] = []
             kept: list[dict[str, Any]] = []
@@ -718,7 +737,9 @@ class Verifier:
             nxt = j < len(segs) and segs[j].get("status") == "cited"
             # flagged=True: verify() marks a whole sentence split off a lead-in as a claim however short it is, and
             # that is not known here, so a point to check is never cleared only for being short
-            return all(x.status == "connective" for x in self._classify_uncited(segs[i]["text"], nxt, flagged=True))
+            after = i > 0 and segs[i - 1].get("status") == "cited"
+            return all(x.status == "connective"
+                       for x in self._classify_uncited(segs[i]["text"], nxt, flagged=True, after_cited=after))
 
         fixed = {i for i, x in enumerate(segs) if x.get("status") == "unsupported" and cleared(i)}
         if not fixed:
@@ -740,13 +761,17 @@ class Verifier:
         return bool(t) and len(t) <= 80 and "\n" not in t and not re.search(r"[.!?][\"')\]]*$", t) and \
             not _SENTENCE_END.search(t)
 
-    def _classify_uncited(self, text: str, next_is_cited: bool, flagged: bool = False) -> list[Segment]:
+    def _classify_uncited(self, text: str, next_is_cited: bool, flagged: bool = False, *,
+                          after_cited: bool = False) -> list[Segment]:
         """Split an uncited block into lines and label each one.
 
         * headings, bold group labels, bullets and joins are ``connective``;
         * the lead-in to a cited quotation ("- Keir Mather (Selby), 10 August 2026, said ") is ``connective``
           when the very next span is cited and the lead-in states nothing on its own;
         * notes about the evidence itself ("No division records were supplied") are ``connective``;
+        * with ``after_cited`` (the passage comes straight after a cited one), a first line that is only the venue
+          and date of the words just cited, closing their sentence (" in the House of Commons on 14 October 2025."),
+          is ``connective`` (version 4): it is never a sentence of its own, so the rules for claims do not apply;
         * anything else (a claim with no citation) is ``unsupported``.
 
         ``flagged`` is for judging again a passage already marked as a point to check (``recheck``): there, being
@@ -784,7 +809,9 @@ class Verifier:
             # which it counts as a claim whatever it looks like (a date, a heading, something short)
             claim = i in claims or (flagged and not line.endswith("\n"))
             status: Status
-            if ((_is_connective(mlines[i], short=not flagged, no_records=self._no_records) and not claim)
+            # the venue and date of the words just cited is never a sentence of its own, so not a claim (version 4)
+            venue = i == 0 and after_cited and bool(_VENUE_DATE.match(mlines[0]))
+            if (venue or (_is_connective(mlines[i], short=not flagged, no_records=self._no_records) and not claim)
                     or _LABEL.match(line) or lead_in
                     or _is_note(self._evidence_note, body)):
                 status = "connective"

@@ -949,3 +949,94 @@ def test_a_no_records_answer_has_no_quotation_checked(site, v):
     # and an answer with records still has its quotations checked
     answer = site.check([{"text": 'Ministers said "the Clean Seas Act of 2021 is law".'}], VOTES)
     assert answer["quotes_total"] == answer["quotes_unverified"] == 1
+
+
+# Version 4 of the rules (0.4.2), also: the venue and date of the words just cited, after their citation, is no
+# point to check (Where MPs Stand's MPS-10, the overnight audit of 7–8 December 2026; the charity's research plan of
+# 8 December 2026, M8)
+
+PLAN = [src(1, "The plan will fail and the House knows it.")]
+SAID = {"text": "Jane Smith said the plan would fail",
+        "citations": [{"search_result_index": 0, "cited_text": "The plan will fail"}]}
+VENUES = (" in the House of Commons on 14 October 2025.", " in the House of Lords on 3 March 2024.",
+          " in Westminster Hall on 3 March 2024.", ", at Prime Minister’s Questions on 3 March 2024.",
+          " in a Westminster Hall debate on 3 March 2024.", " (House of Commons, 14 October 2025).",
+          " in the Commons in October 2025.\n", " at the Full Council meeting on 12 March 2026.",
+          " in the General Assembly on 3 March 2024.")
+# a claim after the venue and date, or in place of a venue, is still a point to check
+NOT_VENUES = (" in the House of Commons on 3 March 2024, and the bill was defeated.",
+              " in the House of Commons on 3 March 2024. The bill was defeated.",
+              " in Labour's manifesto on 3 March 2024.", " and the bill was defeated on 3 March 2024.",
+              " after the vote on 3 March 2024.", " in the House of Commons on 3 March 2024 and lost the vote.",
+              " in the House of Commons, which then rejected it on 3 March 2024.")
+
+
+def test_the_venue_and_date_of_the_words_just_cited_is_no_point_to_check(v):
+    for tail in VENUES:
+        report = v.verify([SAID, {"text": tail}], PLAN)
+        assert statuses(report.segments) == ["cited", "connective"], tail
+        assert report.to_dict()["unsupported_segments"] == 0
+    # before a lead-in to the next quotation, too: the venue and date are not a sentence split off it
+    report = v.verify([SAID, {"text": VENUES[0] + " Bob Jones said "}, {**SAID, "text": '"The plan will fail"'}], PLAN)
+    assert statuses(report.segments) == ["cited", "connective", "cited"]
+
+
+def test_a_claim_with_a_venue_and_date_is_still_a_point_to_check(v):
+    for tail in NOT_VENUES:
+        report = v.verify([SAID, {"text": tail}], PLAN)
+        assert statuses(report.segments)[-1] == "unsupported", tail
+    # a venue and date not straight after a citation is judged as before: on its own it is a claim
+    for blocks in ([{"text": "In the House of Commons on 14 October 2025."}],
+                   [{"text": "Labour voted against it"}, {"text": VENUES[0]}],
+                   [{**SAID, "citations": [{"search_result_index": 0, "cited_text": "Not in the record"}]},
+                    {"text": VENUES[0]}]):
+        assert statuses(v.verify(blocks, PLAN).segments)[-1] in ("unsupported", "invalid"), blocks
+    # and only the first line of the passage: a venue and date on a later line is no tail of the citation
+    report = v.verify([SAID, {"text": ".\nThe bill was defeated.\n" + VENUES[0].strip()}], PLAN)
+    assert statuses(report.segments)[-1] == "unsupported"
+
+
+def test_a_saved_flag_on_the_venue_and_date_is_cleared_when_shown(site, v):
+    cited = {"text": "Jane Smith said the plan would fail", "status": "cited", "sources": [1]}
+    for tail in VENUES:
+        saved = {"segments": [cited, {"text": tail, "status": "unsupported", "sources": []}],
+                 "unsupported_segments": 1, "grounded_ratio": 0.5, "rules": 3}
+        out = v.recheck(saved, curled=site.curled)
+        assert [s["status"] for s in out["segments"]] == ["cited", "connective"], tail
+        assert out["unsupported_segments"] == 0
+    for tail in NOT_VENUES:
+        saved = {"segments": [cited, {"text": tail, "status": "unsupported", "sources": []}],
+                 "unsupported_segments": 1, "grounded_ratio": 0.5, "rules": 3}
+        assert v.recheck(saved, curled=site.curled)["segments"][1]["status"] == "unsupported", tail
+    # not after a cited passage, it stays flagged
+    saved = {"segments": [{"text": "Labour voted against it", "status": "unsupported", "sources": []},
+                          {"text": VENUES[0], "status": "unsupported", "sources": []}],
+             "unsupported_segments": 2, "grounded_ratio": 0.0, "rules": 3}
+    assert [s["status"] for s in v.recheck(saved, curled=site.curled)["segments"]] == ["unsupported"] * 2
+
+
+def test_the_venue_rule_changes_nothing_but_venues_after_a_citation(site, monkeypatch):
+    """Over every fragment the tests use, read as straight after a citation or not, and a few hundred generated
+    briefings: without the venue rule, the same; with it, only a line that is a venue and a date, straight after a
+    citation, ever changes, and only from a point to check to a join."""
+    v = site.verifier
+    pieces = [*LEAD_INS, *CLAIMS, *NOTES, *JOINS, *RECORDS, *SHORT_CLAIMS, *UNCLOSED_CLAIMS, *LOOSE_CLAIMS,
+              *STILL_JOINS, *STILL_NOTES, *VENUES, *NOT_VENUES, *(a + b for a, b in product(VENUES, LEAD_INS))]
+    generated = briefings(200)
+
+    def classify() -> tuple[list[str], list[str]]:
+        return ([by_character(v._classify_uncited(text, nxt, flagged, after_cited=after))
+                 for text, nxt, flagged, after in product(pieces, (False, True), (False, True), (False, True))],
+                [by_character(v.verify(b, s).segments) for b, s in generated])
+
+    now = classify()
+    with monkeypatch.context() as before:
+        before.setattr(our_verify, "_VENUE_DATE", __import__("re").compile(r"(?!)"))
+        was = classify()
+    assert now[1] == was[1]
+    changed = {(a, b) for w, n in zip(was[0], now[0], strict=True) for a, b in zip(w, n, strict=True) if a != b}
+    assert changed == {("u", "c")}
+    keys = list(product(pieces, (False, True), (False, True), (False, True)))
+    for (text, _, _, after), w, n in zip(keys, was[0], now[0], strict=True):
+        if w != n:
+            assert after and text in VENUES or any(text.startswith(x) for x in VENUES), text

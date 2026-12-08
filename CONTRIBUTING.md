@@ -19,8 +19,9 @@ the ranges in `pyproject.toml` allow.
 2. The checks on briefings never get weaker. Anything in `wts_core.checks` must flag at least what the strictest
    site flagged, case for case. The one exception is a false flag on a sentence that was never there or a source
    that was there (version 3 of the rules: "Councillor P." split off "Councillor P. Maginnis"; version 4: citations
-   sent on an empty block after the sentence they are for, and a "no records" answer's echo of the question read as
-   a quotation); the changelog says so, with a test that nothing else changed.
+   sent on an empty block after the sentence they are for, the venue and date of the words just cited after their
+   citation, and a "no records" answer's echo of the question read as a quotation); the changelog says so, with a
+   test that nothing else changed.
 3. Nothing about readers is stored or logged beyond what the sites' privacy notices describe: no IP address, no
    request header, no visitor code outside the spending record, and never a question or briefing text in a log
    line.
