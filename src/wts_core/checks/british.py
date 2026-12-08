@@ -27,7 +27,9 @@ _IZE_KEEP = {
     for stem in ("size", "oversize", "outsize", "downsize", "resize", "upsize", "supersize", "capsize")
     for ending in ("", "s", "d")
 } | {"sizing", "downsizing", "resizing", "capsizing", "seize", "seizes", "seized", "seizing", "seizure", "prize",
-     "prizes", "prized", "prizing", "maize", "baize"}
+     "prizes", "prized", "prizing", "maize", "baize",
+     # names that end in -ize, kept even where they open a sentence and so are not read as names
+     "belize", "brize"}
 
 _WORDS = {
     # -our

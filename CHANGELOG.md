@@ -7,14 +7,54 @@ version is 0.x a minor version may change the public interface ([ADR 0007](docs/
 
 ## Not yet released
 
-Nothing in the package changes, so there is nothing for a site to do.
+Nothing in the package has changed since 0.4.2, so there is nothing for a site to do.
 
-api: cce51d7d6e9e
+api: 84430a2fabc8
 
 - For the next release: each site on the shared server now carries the same module, `erased.py`, which keeps a
   record of erasures beside the state database so that a restore from a backup cannot bring back what was erased
   after the backup was made (Where MPs Stand's `docs/DECISIONS.md`, 66). It is written to be the same on every
   site and belongs here, behind `ops_commands` and `stats_commands`, when the package is next released.
+
+## 0.4.2 (8 December 2026)
+
+Version 4 of the checks on briefings, and a name kept by the British-spelling check: three false flags found by
+the overnight audit of 7–8 December 2026 and checked on the saved briefings that day (the charity's
+`plans/2026-12-08-research-plan.md`, Batch 0, item B6). Nothing is renamed or removed.
+
+api: 84430a2fabc8
+
+### What changed
+
+- `checks.RULES_VERSION` is 4. Citations sent on a block with no words of its own ("", " ", "."), straight after an
+  uncited passage, count for that passage's last sentence: it becomes a cited passage of its own, and only it. A
+  sentence before it in the same passage is judged as before; a heading, a bold label or a bare bullet takes no
+  citation; nothing changes after a cited block. The model does this about one briefing in ten on Where Countries
+  Stand, and two of its saved briefings showed "16 without a source" for it. The marker goes where the model put
+  it: after the full stop, and before a line break that follows.
+- A "no records" answer has no quotation checked (`Verifier.check_quotes`, and so `check_briefing`): it quotes
+  nothing from the record, and the made-up title it echoed from the question was marked "Not found word for word".
+  `quotes_total` and `quotes_unverified` are 0 on such an answer.
+- `Verifier.recheck` does both for a briefing saved under version 3 or older: the sources of an empty cited passage
+  after a flagged one go to the flagged passage's last sentence, which is split off as a cited passage (the text read
+  in order, and its marks, are kept), and a "no records" answer loses its quotation marks and counts. This is the one
+  place the recheck splits a passage; as before, nothing is newly flagged
+  (`test_the_recheck_of_empty_cited_passages_never_adds_a_flag`).
+- `to_british` keeps "Belize" (and "Brize Norton") at the start of a sentence, where a capitalised word was not
+  read as a name and became "Belise".
+- Over every fragment the tests use and a few hundred generated briefings with no empty cited block, version 4
+  changes nothing; over generated briefings with them, the text, the citations and their counts are the same, and
+  only the sentences the citations moved to change (`test_version_4_changes_nothing_but_the_sentence_before_an_empty_cited_block`).
+  `CONTRIBUTING.md`'s rule 2 names version 4 beside version 3 as a fix for false flags.
+
+### What a site must do
+
+1. Raise its pin to the 0.4.2 wheel, and the shared workflows and actions to `@v0.4.2`, then `uv lock`
+   ([`docs/UPGRADING.md`](docs/UPGRADING.md)).
+2. Expect its own tests to say what changed, and update them: reports are stamped `"rules": 4`; a golden report with
+   an empty cited block after a sentence now shows that sentence cited; a "no records" answer has
+   `quotes_total` 0.
+3. Nothing else: saved briefings are judged again when shown, as before.
 
 ## 0.4.1 (7 December 2026)
 

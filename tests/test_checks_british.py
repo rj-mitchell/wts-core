@@ -64,3 +64,11 @@ def test_single_quotation_marks_are_not_quotations_here_and_capitals_are_kept():
     assert to_british("COLOR matters. Color too, but not the Color Party's.") == (
         "COLOUR matters. Colour too, but not the Color Party's.")
     assert to_british("") == ""
+
+
+def test_a_name_ending_in_ize_is_kept_where_it_opens_a_sentence():
+    """Where Countries Stand wrote "Belise" for Belize at the start of a sentence (0.4.2)."""
+    assert to_british("Belize voted in favour. Belize organized a vote.") == (
+        "Belize voted in favour. Belize organised a vote.")
+    assert to_british("- Belize abstained.\nBrize Norton is a base.") == "- Belize abstained.\nBrize Norton is a base."
+    assert to_british("Organize it. Prize money.") == "Organise it. Prize money."
