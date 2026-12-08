@@ -18,9 +18,10 @@ api: 84430a2fabc8
 
 ## 0.4.2 (8 December 2026)
 
-Version 4 of the checks on briefings, and the British-spelling check kept off quotations and names: three false
+Version 4 of the checks on briefings, and the British-spelling check kept off quotations and names: four false
 flags and two changed words found by the overnight audit of 7–8 December 2026 and checked on the saved briefings
-that day (the charity's `plans/2026-12-08-research-plan.md`, Batch 0, item B6). Nothing is renamed or removed.
+that day (the charity's `plans/2026-12-08-research-plan.md`, Batch 0, item B6, and Batch 2, item M8). Nothing is
+renamed or removed.
 
 api: 84430a2fabc8
 
@@ -32,12 +33,25 @@ api: 84430a2fabc8
   citation; nothing changes after a cited block. The model does this about one briefing in ten on Where Countries
   Stand, and two of its saved briefings showed "16 without a source" for it. The marker goes where the model put
   it: after the full stop, and before a line break that follows.
+- The venue and date of the words just cited, straight after their citation and closing their sentence ("Jane
+  Smith said the plan would fail [Source 1] in the House of Commons on 14 October 2025."), is no point to check.
+  Where MPs Stand marked it "No source" (its MPS-10): the line holds a year and is longer than a bare date, so it
+  was neither a join nor a date. Only the first line of a passage straight after a cited one is read this way, and
+  only when it is a venue and a date and nothing else: "in", "at" or "during" and a name (capitalised words, joined
+  by "of", "the", "and" or "for", with "debate", "committee", "sitting", "meeting", "session" or "hearing" after it;
+  never a month), or the two in brackets ("(House of Commons, 14 October 2025)."). A claim after the date ("…
+  on 3 March 2024, and the bill was defeated."), a description in place of a name ("in Labour's manifesto"), the
+  same words anywhere else, and the same words after a citation that did not match the record are all still points
+  to check, and the rules for claims split off a lead-in are kept for everything else. Over every fragment the tests
+  use and a few hundred generated briefings, the rule changes nothing but such lines, and those only from a point
+  to check to a join (`test_the_venue_rule_changes_nothing_but_venues_after_a_citation`).
 - A "no records" answer has no quotation checked (`Verifier.check_quotes`, and so `check_briefing`): it quotes
   nothing from the record, and the made-up title it echoed from the question was marked "Not found word for word".
   `quotes_total` and `quotes_unverified` are 0 on such an answer.
-- `Verifier.recheck` does both for a briefing saved under version 3 or older: the sources of an empty cited passage
-  after a flagged one go to the flagged passage's last sentence, which is split off as a cited passage (the text read
-  in order, and its marks, are kept), and a "no records" answer loses its quotation marks and counts. This is the one
+- `Verifier.recheck` does all three for a briefing saved under version 3 or older: the sources of an empty cited
+  passage after a flagged one go to the flagged passage's last sentence, which is split off as a cited passage (the
+  text read in order, and its marks, are kept), a flagged venue and date straight after a cited passage is cleared,
+  and a "no records" answer loses its quotation marks and counts. This is the one
   place the recheck splits a passage; as before, nothing is newly flagged
   (`test_the_recheck_of_empty_cited_passages_never_adds_a_flag`).
 - `to_british` keeps "Belize" (and "Brize Norton") at the start of a sentence, where a capitalised word was not
@@ -59,8 +73,9 @@ api: 84430a2fabc8
 1. Raise its pin to the 0.4.2 wheel, and the shared workflows and actions to `@v0.4.2`, then `uv lock`
    ([`docs/UPGRADING.md`](docs/UPGRADING.md)).
 2. Expect its own tests to say what changed, and update them: reports are stamped `"rules": 4`; a golden report with
-   an empty cited block after a sentence now shows that sentence cited; a "no records" answer has
-   `quotes_total` 0.
+   an empty cited block after a sentence now shows that sentence cited; a venue and date after a citation is
+   `connective`; a "no records" answer has `quotes_total` 0. Where MPs Stand's expected-failure tests for MPS-10
+   (`tests/test_checked.py`) pass, and their `xfail` mark comes off.
 3. Nothing else: saved briefings are judged again when shown, as before.
 
 ## 0.4.1 (7 December 2026)
