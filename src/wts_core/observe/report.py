@@ -42,8 +42,8 @@ from wts_core.ports import SYSTEM_CLOCK, Clock
 from wts_core.settings import Site
 from wts_core.state import StateDB
 
-__all__ = ["ALERTS", "MARGIN", "markdown", "proposed_thresholds", "tidy_reports", "tripped", "week_name",
-           "weekly_report"]
+__all__ = ["ALERTS", "MARGIN", "add_section", "markdown", "proposed_thresholds", "tidy_reports", "tripped",
+           "week_name", "weekly_report"]
 
 MARGIN = 0.25  # how far over this period's figure a proposed threshold is set: a proposal, for the owner to change
 
@@ -464,6 +464,38 @@ def weekly_report(stats: Stats, folder: Path, *, site: Site, week: date, db: Sta
     for config, headline in stats.by_config.items():
         if config:
             save_week(db, name, config, asdict(headline), clock)
+    return page, data
+
+
+# the keys of a saved report's JSON that are the package's own (``weekly_report``)
+_OWN_KEYS = frozenset({"site", "week", "thresholds", "tripped", "proposed_thresholds", "stats"})
+
+
+def add_section(folder: Path, week: str, key: str, value: Any, section: str) -> tuple[Path, Path]:
+    """Add a site's own part to the report ``weekly_report`` saved for ``week`` (its name, ``2026-W46``):
+    ``value`` under ``key`` in the week's JSON, and ``section``, Markdown that opens with its own ``## `` heading,
+    at the end of the week's page. A section of the same heading already on the page, from there to the next
+    ``## `` heading or the end, is replaced, so adding it again changes nothing. Both files are written as the
+    package writes a report: whole, and for the owner only. Returns the two paths, the page first. A
+    FileNotFoundError if the week has no saved report; a ValueError if ``section`` has no heading or ``key`` is
+    one of the report's own."""
+    heading = section.split("\n", 1)[0].rstrip()
+    if not heading.startswith("## "):
+        raise ValueError(f"a report's section opens with its ## heading, not {heading!r}")
+    if key in _OWN_KEYS:
+        raise ValueError(f"{key!r} is the report's own")
+    folder = Path(folder)
+    page, data = folder / f"{week}.md", folder / f"{week}.json"
+    saved = json.loads(data.read_text(encoding="utf-8"))
+    lines = page.read_text(encoding="utf-8").rstrip("\n").split("\n")
+    if heading in lines:
+        at = lines.index(heading)
+        end = next((i for i in range(at + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+        lines = lines[:at] + lines[end:]
+    text = "\n".join(lines).rstrip("\n")
+    saved[key] = value
+    _write(data, json.dumps(saved, indent=2, ensure_ascii=False) + "\n")
+    _write(page, f"{text}\n\n{section.strip(chr(10))}\n")
     return page, data
 
 
