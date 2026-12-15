@@ -739,6 +739,7 @@ STAGE_NAMES = tuple of 8
 SqliteBriefingLog: from wts_core.observe.log
 Stats: from wts_core.observe.figures
 Tidied: from wts_core.observe.log
+add_section: from wts_core.observe.report
 briefing_config: from wts_core.observe.log
 config_id: from wts_core.observe.config
 count: from wts_core.observe.log
@@ -934,6 +935,7 @@ def proposed_questions(log: 'BriefingLog', *, since: 'datetime | timedelta', unt
 ## wts_core.observe.report
 ALERTS = tuple of 5
 MARGIN = 0.25
+def add_section(folder: 'Path', week: 'str', key: 'str', value: 'Any', section: 'str') -> 'tuple[Path, Path]'
 def markdown(stats: 'Stats', site: 'Site', *, thresholds: 'Mapping[str, Any] | None' = None, margin: 'float' = 0.25) -> 'str'
 def proposed_thresholds(stats: 'Stats', margin: 'float' = 0.25) -> 'dict[str, float]'
 def tidy_reports(folder: 'Path', retention: 'Retention', *, clock: 'Clock' = <wts_core.ports.SystemClock object>) -> 'int'

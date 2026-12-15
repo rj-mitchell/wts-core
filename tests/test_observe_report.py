@@ -408,3 +408,33 @@ def test_old_reports_are_deleted_when_the_rows_they_quote_would_be(tmp_path, clo
         set(names) - {"2025-W41.md", "2025-W41.json", "2024-W52.md"})  # and nothing that is not a report
     assert tidy_reports(tmp_path, OWNER_ACCEPTED, clock=clock) == 0
     assert tidy_reports(tmp_path / "not-there", OWNER_ACCEPTED, clock=clock) == 0
+
+
+def test_a_site_adds_its_own_section_to_a_saved_report_and_adding_it_again_replaces_it(week, tmp_path, db, clock):
+    """Where Councils Stand adds a "Coverage" section and entry to each week's report; it carried its own copy of
+    the package's way of writing one until 0.4.3 (the charity's engine drift check, 15 December 2026)."""
+    from wts_core.observe import add_section
+
+    page, data = weekly_report(week, tmp_path, site=SITE, week=date(2026, 11, 13), db=db, clock=clock)
+    first = "## Coverage\n\nTwelve bodies read fully.\n"
+    assert add_section(tmp_path, "2026-W46", "coverage", {"full": 12}, first) == (page, data)
+    assert page.read_text() == week.to_markdown(SITE).rstrip("\n") + "\n\n" + first
+    assert json.loads(data.read_text())["coverage"] == {"full": 12}
+    assert json.loads(data.read_text())["stats"] == json.loads(week.to_json())
+    add_section(tmp_path, "2026-W46", "coverage", {"full": 13}, "## Coverage\n\nThirteen.\n")
+    assert page.read_text().count("## Coverage") == 1 and page.read_text().endswith("\n\n## Coverage\n\nThirteen.\n")
+    assert json.loads(data.read_text())["coverage"] == {"full": 13}
+    assert sorted(p.name for p in tmp_path.glob("2026-W46.*")) == ["2026-W46.json", "2026-W46.md"]
+    assert page.stat().st_mode & 0o777 == 0o600 and data.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_section_needs_its_heading_a_saved_week_and_a_key_of_its_own(week, tmp_path, db, clock):
+    from wts_core.observe import add_section
+
+    weekly_report(week, tmp_path, site=SITE, week=date(2026, 11, 13), db=db, clock=clock)
+    with pytest.raises(ValueError, match="heading"):
+        add_section(tmp_path, "2026-W46", "coverage", {}, "Coverage\n")
+    with pytest.raises(ValueError, match="own"):
+        add_section(tmp_path, "2026-W46", "stats", {}, "## Stats\n")
+    with pytest.raises(FileNotFoundError):
+        add_section(tmp_path, "2026-W47", "coverage", {}, "## Coverage\n")

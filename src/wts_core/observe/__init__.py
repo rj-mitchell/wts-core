@@ -37,7 +37,15 @@ from wts_core.observe.log import (
 )
 from wts_core.observe.logs import EVENTS, FIELDS, LOGGER, STAGE_NAMES, json_logging, log_event
 from wts_core.observe.propose import REASONS, Proposed, proposals_toml, proposed_questions
-from wts_core.observe.report import ALERTS, MARGIN, proposed_thresholds, tidy_reports, tripped, weekly_report
+from wts_core.observe.report import (
+    ALERTS,
+    MARGIN,
+    add_section,
+    proposed_thresholds,
+    tidy_reports,
+    tripped,
+    weekly_report,
+)
 
 __all__ = [
     "ALERTS",
@@ -57,6 +65,7 @@ __all__ = [
     "STAGE_NAMES",
     "Stats",
     "Tidied",
+    "add_section",
     "briefing_config",
     "config_id",
     "count",

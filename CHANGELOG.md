@@ -7,14 +7,35 @@ version is 0.x a minor version may change the public interface ([ADR 0007](docs/
 
 ## Not yet released
 
-Nothing in the package has changed since 0.4.2, so there is nothing for a site to do.
+Nothing in the package has changed since 0.4.3, so there is nothing for a site to do.
 
-api: 84430a2fabc8
+api: 4a4bcff26600
 
-- For the next release: each site on the shared server now carries the same module, `erased.py`, which keeps a
+- For a later release: each site on the shared server now carries the same module, `erased.py`, which keeps a
   record of erasures beside the state database so that a restore from a backup cannot bring back what was erased
   after the backup was made (Where MPs Stand's `docs/DECISIONS.md`, 66). It is written to be the same on every
   site and belongs here, behind `ops_commands` and `stats_commands`, when the package is next released.
+
+## 0.4.3 (15 December 2026)
+
+A site may add its own section to a saved weekly report. Nothing is renamed or removed.
+
+api: 4a4bcff26600
+
+### What changed
+
+- `observe.add_section(folder, week, key, value, section)` (also `observe.report.add_section`) puts `value` under
+  `key` in a saved week's JSON and `section`, Markdown opening with its own `## ` heading, at the end of its page,
+  replacing a section of that heading already there; both files are written as `weekly_report` writes them, whole
+  and for the owner only. Where Councils Stand adds its "Coverage" section so, and carried a copy of the package's
+  private way of writing a report until now, which the charity's engine drift check failed on 15 December 2026.
+
+### What a site must do
+
+1. Raise its pin to the 0.4.3 wheel, and the shared workflows and actions to `@v0.4.3`, then `uv lock`
+   ([`docs/UPGRADING.md`](docs/UPGRADING.md)).
+2. Where Councils Stand: call `add_section` in `councils/weekly.py` and delete its `_write`. No other site has to
+   change anything.
 
 ## 0.4.2 (8 December 2026)
 
